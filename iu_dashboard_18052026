@@ -1,0 +1,378 @@
+import json
+import os
+from datetime import date
+from typing import List, Optional
+
+class Status_Pruefung:
+    """
+    Repräsentiert den detaillierten Status und die Benotung einer Prüfungsleistung.
+        status_pruefung: Beschreibung Status der Prüfung (z.B. "Bestanden", "Nicht bestanden")
+        note: Numerische Note der Prüfung
+    """
+    def __init__(self, status_pruefung: str, note: Optional[float] = None):
+        self.status_pruefung = status_pruefung
+        self.note = note
+
+
+class Pruefung:
+    """
+    Verwaltet die spezifischen Daten einer einzelnen Modulprüfung.
+        datum: Das Datum, an dem die Prüfung abgelegt wird
+        status: Status der Prüfung (0 = Offen, 1 = Bestanden, 2 = Nicht bestanden)
+        note: Erzielte Note
+    """
+    def __init__(self, datum: date, status: int = 0, note: float = 0.0):
+        self.datum = datum
+        self.status = status  
+        self.note = note
+
+    def ist_abgeschlossen(self):
+        """
+        Prüft, ob die Prüfung erfolgreich mit dem Status 'Bestanden' absolviert wurde.
+        return: True, wenn Status gleich 1 (Bestanden) ist, sonst False.
+        """
+        return self.status == 1
+
+    def get_note(self):
+        """
+        Getter-Methode für die erzielte Note.
+        return: Die Note der Prüfung
+        """
+        return self.note
+
+    def set_note(self, status: int, note: float):
+        """
+        Setter-Methode zur Aktualisierung von Status und Note.
+            status: Der neue Status (0, 1 oder 2)
+            note: Die neue Note
+        """
+        self.status = status
+        self.note = note
+
+
+class Modul:
+    """
+    Repräsentiert ein Modul, das Teil einer Aggregationsbeziehung zu Prüfungen ist.
+        name: Name des Moduls
+        deadline: Abgabetermin / Prüfungsdatum
+        pruefungsform: Form der Prüfung (z. B. Klausur, Portfolio, etc.)
+        ects: ECTS, die man mit diesem Modul erlangt
+        status: Modulstatus (0 = Offen, 1 = In Bearbeitung, 2 = Abgeschlossen)
+        pruefungen (List[Pruefung]): Zugeordnete Prüfungsllisten (Aggregation)
+    """
+    def __init__(self, name: str, deadline: date, pruefungsform: str, ects: int):
+        self.name = name
+        self.deadline = deadline
+        self.pruefungsform = pruefungsform
+        self.ects = ects
+        self.status = 0  
+        self.pruefungen: List[Pruefung] = []  
+
+    def pruefung_hinzufuegen(self, pruefung: Pruefung):
+        """
+        Fügt dem Modul eine Prüfung hinzu.
+            pruefung: Die hinzuzufügende Prüfung
+        """
+        self.pruefungen.append(pruefung)
+
+    def get_name(self):
+        """Getter-Methode für den Modulnamen."""
+        return self.name
+
+    def get_ects(self):
+        """Getter-Methode für die ECTS-Punkte."""
+        return str(self.ects)
+
+    def get_deadline(self):
+        """Getter-Methode für die Deadline."""
+        return str(self.deadline)
+
+
+class Bachelorarbeit:
+    """
+    Verwaltet den Fortschritt der Abschlussarbeit.
+        status_ba: Aktueller Zustand der BA-Arbeit (z.B. "In Bearbeitung")
+        deadline: Festgelegter Abgabetermin
+        checkliste (List[str]): erledigte oder offene Punkte für die BA-Arbeit
+        fortschritt: Bearbeitungsfortschritt
+    """
+    def __init__(self, deadline: date):
+        self.status_ba = "In Bearbeitung"
+        self.deadline = deadline
+        self.checkliste: List[str] = []
+        self.fortschritt = 0
+
+
+class Semester:
+    """
+    Verwaltet eine Gruppe von Modulen innerhalb der Semester.
+        nummer_semester: Nummer des Semesters
+        ects_geplant: Anzahl geplante ECTS-Punkte
+        ects_erreicht: Tatsächlich erreichte ECTS
+        module (List[Modul]): Aggregationsliste für Module
+        anmerkung: Optionale Anmerkung für das Semester
+    """
+    def __init__(self, nummer_semester: int, ects_geplant: int):
+        self.nummer_semester = nummer_semester
+        self.ects_geplant = ects_geplant
+        self.ects_erreicht = 0
+        self.module: List[Modul] = []  
+        self.anmerkung = ''
+
+    def modul_hinzufuegen(self, modul: Modul):
+        """Fügt dem Semester ein Modul hinzu."""
+        self.module.append(modul)
+
+    def add_anmerkung(self, anmerkung: str):
+        """Setter-Methode für die Semester-Anmerkung."""
+        self.anmerkung = anmerkung
+
+    def get_anmerkung(self):
+        """Getter-Methode für die Semester-Anmerkung."""
+        return self.anmerkung
+
+    def aktualisiere_erreichte_ects(self):
+        """Berechnet die erreichten ECTS des Semesters basierend auf den abgeschlossenen Modulen."""
+        self.ects_erreicht = sum(mod.ects for mod in self.module if mod.status == 2)
+
+    def zeige_uebersicht(self):
+        """
+        Gibt eine Übersicht aller Module im Semester zurück.
+        """
+        if not self.module:
+            return "   (Noch keine Module in diesem Semester angelegt)\n"
+        uebersicht = ''
+        for modul in self.module:
+            status_text = "Offen" if modul.status == 0 else "In Arbeit" if modul.status == 1 else "Bestanden"
+            uebersicht += f"   -> {modul.get_name()} ({modul.get_ects()} ECTS) - Status: {status_text} - Deadline: {modul.get_deadline()}\n"
+        return uebersicht
+
+
+class Studiengang:
+    """
+    Oberste Klasse mit Kompositionsbeziehungen.
+        ziel_ects: Gesamtzahl benötigter ECTS für den Abschluss (180 ECTS)
+        fortschritt: Gesamtfortschritt 
+        anzahl_semester: Anzahl der Semester
+        semester_liste (List[Semester]): Kompositionsliste für Semester
+        bachelorarbeit (Optional[Bachelorarbeit]): Referenz auf die Bachelorarbeit
+    """
+    def __init__(self, ziel_ects: int = 180):
+        self.ziel_ects = ziel_ects
+        self.fortschritt = 0.0
+        self.anzahl_semester = 0
+        self.semester_liste: List[Semester] = []  
+        self.bachelorarbeit: Optional[Bachelorarbeit] = None  
+
+    def semester_hinzufuegen(self, semester: Semester):
+        """Fügt ein Semester hinzu und aktualisiert die Anzahl der Semester."""
+        self.semester_liste.append(semester)
+        self.anzahl_semester = len(self.semester_liste)
+
+    def ba_anmelden(self, ba: Bachelorarbeit):
+        """Verknüpft die Abschlussarbeit mit dem Studiengang."""
+        self.bachelorarbeit = ba
+
+    def berechne_fortschritt(self):
+        """
+        Berechnet den prozentualen Fortschritt anhand aller erreichten ECTS.
+        return: Der gerundete Fortschrittsprozentsatz
+        """
+        if self.ziel_ects == 0:
+            return 0.0
+        
+        for sem in self.semester_liste:
+            sem.aktualisiere_erreichte_ects()
+            
+        gesamte_erreichte_ects = sum(sem.ects_erreicht for sem in self.semester_liste)
+        self.fortschritt = (gesamte_erreichte_ects / self.ziel_ects) * 100
+        return round(self.fortschritt, 2)
+
+
+class DataManager:
+    """Zuständig für das Laden und Speichern des Studienzustands in JSON."""
+    def __init__(self, dateipfad: str = "studium_daten.json"):
+        self.dateipfad = dateipfad
+
+    def speichere_daten(self, studiengang: Studiengang) -> bool:
+        """Speichert alles in einer JSON-Datei."""
+        try:
+            daten = {"ziel_ects": studiengang.ziel_ects, "semester": []}
+            for sem in studiengang.semester_liste:
+                sem_data = {
+                    "nummer": sem.nummer_semester,
+                    "ects_geplant": sem.ects_geplant,
+                    "anmerkung": sem.anmerkung,
+                    "module": []
+                }
+                for mod in sem.module:
+                    mod_data = {
+                        "name": mod.name,
+                        "deadline": mod.deadline.isoformat(),
+                        "pruefungsform": mod.pruefungsform,
+                        "ects": mod.ects,
+                        "status": mod.status,
+                        "pruefungen": [{"datum": p.datum.isoformat(), "status": p.status, "note": p.note} for p in mod.pruefungen]
+                    }
+                    sem_data["module"].append(mod_data)
+                daten["semester"].append(sem_data)
+                
+            with open(self.dateipfad, 'w', encoding='utf-8') as f:
+                json.dump(daten, f, ensure_ascii=False, indent=4)
+            return True
+        except Exception as e:
+            print(f"Fehler beim Speichern: {e}")
+            return False
+
+    def lade_daten(self) -> Studiengang:
+        """Lädt die JSON-Datei bzw. liefert Testdaten."""
+        if not os.path.exists(self.dateipfad):
+            # Vorausfüllung mit deinen Standard-Testdaten beim ersten Start!
+            studiengang = Studiengang(ziel_ects=180)
+            sem1 = Semester(nummer_semester=1, ects_geplant=30)
+            
+            m1 = Modul("Artificial Intelligence", date(2025, 10, 15), "Klausur", 5)
+            m2 = Modul("Mathematik Analysis 1", date(2025, 12, 31), "Klausur", 5)
+            m3 = Modul("Mathematik Analysis 2", date(2026, 3, 31), "Klausur", 5)
+            
+            sem1.modul_hinzufuegen(m1)
+            sem1.modul_hinzufuegen(m2)
+            sem1.modul_hinzufuegen(m3)
+            studiengang.semester_hinzufuegen(sem1)
+            studiengang.ba_anmelden(Bachelorarbeit(deadline=date(2027, 9, 30)))
+            return studiengang
+            
+        try:
+            with open(self.dateipfad, 'r', encoding='utf-8') as f:
+                daten = json.load(f)
+            
+            studiengang = Studiengang(daten.get("ziel_ects", 180))
+            for sem_data in daten.get("semester", []):
+                sem = Semester(nummer_semester=sem_data["nummer"], ects_geplant=sem_data["ects_geplant"])
+                sem.anmerkung = sem_data["anmerkung"]
+                
+                for mod_data in sem_data.get("module", []):
+                    mod = Modul(
+                        name=mod_data["name"],
+                        deadline=date.fromisoformat(mod_data["deadline"]),
+                        pruefungsform=mod_data["pruefungsform"],
+                        ects=mod_data["ects"]
+                    )
+                    mod.status = mod_data["status"]
+                    for p_data in mod_data.get("pruefungen", []):
+                        pruefung = Pruefung(date.fromisoformat(p_data["datum"]), p_data["status"], p_data["note"])
+                        mod.pruefung_hinzufuegen(pruefung)
+                    sem.modul_hinzufuegen(mod)
+                studiengang.semester_hinzufuegen(sem)
+            return studiengang
+        except Exception as e:
+            print(f"Fehler beim Laden: {e}")
+            return Studiengang(ziel_ects=180)
+
+
+class DashboardApp:
+    """Steuerung und Präsentation des Dashboards."""
+    def __init__(self):
+        self.db_manager = DataManager()
+        self.studium = self.db_manager.lade_daten()
+
+    def zeige_menue(self):
+        """Hauptschleife Menüsteuerung."""
+        while True:
+            print("\n" + "="*50)
+            print(f" DASHBOARD Prototyp ")
+            print("="*50)
+            print(f"Gesamtfortschritt: {self.studium.berechne_fortschritt()}%")
+            print(f"Anzahl Semester: {self.studium.anzahl_semester}")
+            print("-"*50)
+            print("[1] Semester- und Modulübersicht anzeigen")
+            print("[2] Neues Semester anlegen")
+            print("[3] Modul zu einem Semester hinzufügen")
+            print("[4] Prüfungsergebnis eintragen (Modul abschließen)")
+            print("[5] Daten speichern & Beenden")
+            print("="*50)
+            
+            wahl = input("Wählen Sie eine Option (1-5): ").strip()
+            
+            if wahl == "1":
+                for sem in self.studium.semester_liste:
+                    print(f"\n--- Semester {sem.nummer_semester} (Geplant: {sem.ects_geplant} ECTS / Erreicht: {sem.ects_erreicht} ECTS) ---")
+                    if sem.anmerkung:
+                        print(f"   Notiz: {sem.anmerkung}")
+                    print(sem.zeige_uebersicht(), end="")
+                    
+            elif wahl == "2":
+                try:
+                    num = int(input("Semesternummer eingeben: "))
+                    ects = int(input("Geplante ECTS für dieses Semester: "))
+                    self.studium.semester_hinzufuegen(Semester(num, ects))
+                    print(f"\n-> Semester {num} erfolgreich hinzugefügt.")
+                except ValueError:
+                    print("\n-> Fehler: Bitte geben Sie eine gültige Zahl ein!")
+                    
+            elif wahl == "3":
+                try:
+                    sem_num = int(input("In welches Semester einfügen? "))
+                    target_sem = next((s for s in self.studium.semester_liste if s.nummer_semester == sem_num), None)
+                    if not target_sem:
+                        print("\n-> Fehler: Semester nicht gefunden!")
+                        continue
+                    
+                    name = input("Modulname: ")
+                    form = input("Prüfungsform: ")
+                    ects = int(input("ECTS: "))
+                    
+                    neues_modul = Modul(name, date(2026, 12, 31), form, ects)
+                    target_sem.modul_hinzufuegen(neues_modul)
+                    print(f"\n-> Modul '{name}' erfolgreich im Semester {sem_num} hinzugefügt.")
+                except ValueError:
+                    print("\n-> Fehler bei der Eingabe!")
+                    
+            elif wahl == "4":
+                try:
+                    sem_num = int(input("In welchem Semester liegt das Modul? "))
+                    target_sem = next((s for s in self.studium.semester_liste if s.nummer_semester == sem_num), None)
+                    if not target_sem:
+                        print("\n-> Semester wurde nicht gefunden.")
+                        continue
+                    
+                    if not target_sem.module:
+                        print("\n-> Keine Module in diesem Semester vorhanden.")
+                        continue
+                        
+                    print("\nVerfügbare Module:")
+                    for idx, m in enumerate(target_sem.module):
+                        print(f" [{idx}] {m.name}")
+                        
+                    m_idx = int(input("Wählen Sie das Semester des Moduls: "))
+                    if m_idx < 0 or m_idx >= len(target_sem.module):
+                        print("\n-> Ungültiger Index.")
+                        continue
+                        
+                    selected_modul = target_sem.module[m_idx]
+                    note = float(input(f"Erreichte Note für '{selected_modul.name}': "))
+                    
+                    # Einbindung Klasse Pruefung und Status_Pruefung
+                    status_id = 1 if note <= 4.0 else 2
+                    neue_pruefung = Pruefung(datum=date.today(), status=status_id, note=note)
+                    selected_modul.pruefung_hinzufuegen(neue_pruefung)
+                    selected_modul.status = 2 if status_id == 1 else 1
+                    
+                    # Statusbeschreibung mit Klasse Status_Pruefung 
+                    status_text = "Bestanden" if status_id == 1 else "Nicht bestanden"
+                    status_obj = Status_Pruefung(status_pruefung=status_text, note=note)
+                    
+                    print(f"\n-> Status aktualisiert: {status_obj.status_pruefung} mit Note {status_obj.note}")
+                except ValueError:
+                    print("\n-> Fehler: Falsches Format eingegeben.")
+                    
+            elif wahl == "5":
+                if self.db_manager.speichere_daten(self.studium):
+                    print("\n-> Gespeichert!")
+                break
+            else:
+                print("\n-> Ungültige Auswahl.")
+
+if __name__ == "__main__":
+    app = DashboardApp()
+    app.zeige_menue()
